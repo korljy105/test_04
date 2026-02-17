@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>게시판 CRUD MVP</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; background: #f7f7fb; }
+    h1 { margin-bottom: 12px; }
+    .card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+    input, textarea, button { font-size: 14px; }
+    input, textarea { width: 100%; box-sizing: border-box; padding: 8px; margin: 6px 0; }
+    button { padding: 8px 12px; margin-right: 8px; cursor: pointer; }
+    .row { display: flex; gap: 8px; }
+    .row > * { flex: 1; }
+    .post { border-top: 1px solid #eee; padding: 12px 0; }
+    .post:first-child { border-top: 0; }
+    .meta { color: #666; font-size: 12px; margin-top: 4px; }
+    .actions { margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <h1>게시판 CRUD MVP</h1>
+
+  <div class="card">
+    <h3>글 작성</h3>
+    <input id="title" placeholder="제목 (1~120자)" maxlength="120" />
+    <input id="author" placeholder="작성자 (미입력 시 anonymous)" maxlength="60" />
+    <textarea id="content" placeholder="내용 (필수)" rows="5"></textarea>
+    <button id="createBtn">작성</button>
+  </div>
+
+  <div class="card">
+    <h3>검색 / 목록</h3>
+    <div class="row">
+      <input id="q" placeholder="제목 검색어" />
+      <button id="searchBtn">검색</button>
+      <button id="refreshBtn">새로고침</button>
+    </div>
+    <div id="posts"></div>
+  </div>
+
+  <script>
+    const API = "http://127.0.0.1:8000";
+
+    const titleEl = document.getElementById("title");
+    const authorEl = document.getElementById("author");
+    const contentEl = document.getElementById("content");
+    const qEl = document.getElementById("q");
+    const postsEl = document.getElementById("posts");
+
+    async function api(path, options = {}) {
+      const res = await fetch(`${API}${path}`, {
+        headers: { "Content-Type": "application/json" },
+        ...options,
+      });
+      if (!res.ok) {
+        const msg = await res.text();
+        throw new Error(msg || `요청 실패: ${res.status}`);
+      }
+      return res.json();
+    }
+
+    async function createPost() {
+      const title = titleEl.value.trim();
+      const content = contentEl.value.trim();
+      const author = authorEl.value.trim();
+
+      if (!title || !content) {
+        alert("제목과 내용은 필수입니다.");
+        return;
+      }
+
+      await api("/posts", {
+        method: "POST",
+        body: JSON.stringify({ title, content, author }),
+      });
+
+      titleEl.value = "";
+      authorEl.value = "";
+      contentEl.value = "";
+      await loadPosts();
+    }
+
+    async function loadPosts() {
+      const q = qEl.value.trim();
+      const query = q ? `?q=${encodeURIComponent(q)}` : "";
+      const posts = await api(`/posts${query}`);
+
+      postsEl.innerHTML = "";
+      if (posts.length === 0) {
+        postsEl.innerHTML = "<p>게시글이 없습니다.</p>";
+        return;
+      }
+
+      posts.forEach((post) => {
+        const item = document.createElement("div");
+        item.className = "post";
+        item.innerHTML = `
+          <h4>${escapeHtml(post.title)}</h4>
+          <div>${escapeHtml(post.content)}</div>
+          <div class="meta">작성자: ${escapeHtml(post.author)} | 생성: ${post.created_at} | 수정: ${post.updated_at}</div>
+          <div class="actions">
+            <button data-action="edit" data-id="${post.id}">수정</button>
+            <button data-action="delete" data-id="${post.id}">삭제</button>
+          </div>
+        `;
+        postsEl.appendChild(item);
+      });
+    }
+
+    async function deletePost(id) {
+      if (!confirm("정말 삭제하시겠습니까?")) return;
+      await api(`/posts/${id}`, { method: "DELETE" });
+      await loadPosts();
+    }
+
+    async function editPost(id) {
+      const current = await api(`/posts/${id}`);
+      const title = prompt("새 제목", current.title);
+      if (title === null) return;
+      const content = prompt("새 내용", current.content);
+      if (content === null) return;
+      const author = prompt("새 작성자", current.author);
+      if (author === null) return;
+
+      await api(`/posts/${id}`, {
+        method: "PUT",
+        body: JSON.stringify({ title, content, author }),
+      });
+      await loadPosts();
+    }
+
+    function escapeHtml(value) {
+      return value
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    document.getElementById("createBtn").addEventListener("click", () => {
+      createPost().catch((e) => alert(e.message));
+    });
+    document.getElementById("searchBtn").addEventListener("click", () => {
+      loadPosts().catch((e) => alert(e.message));
+    });
+    document.getElementById("refreshBtn").addEventListener("click", () => {
+      loadPosts().catch((e) => alert(e.message));
+    });
+
+    postsEl.addEventListener("click", (e) => {
+      const target = e.target;
+      if (!(target instanceof HTMLButtonElement)) return;
+      const id = target.dataset.id;
+      if (!id) return;
+
+      const action = target.dataset.action;
+      if (action === "delete") {
+        deletePost(id).catch((err) => alert(err.message));
+      } else if (action === "edit") {
+        editPost(id).catch((err) => alert(err.message));
+      }
+    });
+
+    loadPosts().catch((e) => alert(e.message));
+  </script>
+</body>
+</html>
